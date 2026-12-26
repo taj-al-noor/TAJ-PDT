@@ -1,21 +1,43 @@
-TAJ PDT — Branch Login Update v1
+TAJ PDT - FREE FIREBASE BRANCH LOGIN (15 BRANCHES)
 
-This build keeps the existing app data and branch list from the supplied Firebase Diagnostic v2 source. It adds one Firebase username/password login per branch, an admin Branch Access screen to create branch accounts, removes Undo, removes the 300-row display limit, increases typing delay, and adds barcode/quantity warnings.
+Firebase Authentication Email/Password is used for admin and branch login. Firebase password minimum is 6 characters. This setup does not use Cloud Functions and does not require upgrading to the Blaze billing plan.
 
-IMPORTANT LIMITATION
-This is the first branch-login build. It does NOT yet implement cloud master-data upload/download or automatic offline stock-count synchronization across PDT devices. Existing local data is not uploaded or deleted by this build. Do not clear Firestore or replace your existing branches/products/stock_counts data.
+BRANCH LOGIN EMAIL FORMAT
+The app converts the branch username to lowercase, removes spaces, and appends @tajpdt-login.com.
+Example: username "Taj Branch 1" becomes tajbranch1@tajpdt-login.com.
+Use the same username in the Firestore users/{UID} profile.
 
-Deploy
-1. Keep a backup of the current GitHub repository before replacing files.
-2. Extract this ZIP. Upload the contents of TAJ-PDT-main/ to the root of your GitHub Pages repository, replacing the matching app files.
-3. In Firebase Console > Firestore Database > Rules, replace the rules with the contents of firestore.rules and Publish. This preserves admin access and allows branch accounts to read their own branch document and write their own stock counts.
-4. Open the app online and sign in with your existing admin email/password.
-5. Open Branch Access. Create a unique username and password for each branch. Save each password securely; the app does not display it again.
-6. On each PDT, select its branch and sign in with that branch username/password.
+FIRESTORE USER PROFILE
+For every Firebase Authentication user, create a document in the lowercase users collection. The document ID must be that Authentication user's exact UID.
 
-Branch account usernames are converted internally to Firebase Authentication email addresses ending in @tajpdt-login.com. Staff only need the username shown in Branch Access and the password. No email inbox is needed.
+Branch profile fields:
+  name       string   [branch display name]
+  username   string   [same username typed in the app]
+  role       string   branch
+  active     boolean  true
+  branchName string   [exact branch display name from the app selector]
+  branchId   string   [stable unique branch ID]
 
-Safety notes
-- Do not delete your existing Firestore branch documents. The app merges account fields into a matching branch document when it can identify it, or uses branch01, branch02, etc.
-- This version has not been connected to live Firebase data from this build environment. Test with ONE branch/PDT first before rolling out to all devices.
-- To reset a branch password or replace an existing branch account, this first build needs an additional secure admin workflow; do not delete Firebase Authentication users manually without checking their branch document.
+Admin profile remains users/{ADMIN_UID} with role=admin and active=true.
+
+BRANCHES IN THIS TEST PACKAGE
+1. Asas al madina
+2. Express grocery
+3. Express mobile
+4. Fajar al sama
+5. Hot land grocery
+6. Br 4 moblie
+7. Zaman mobile
+8. Shams grocery
+9. Shams butchery
+10. Taj branch 1 (new Firebase account required; branchId branch15)
+11. Taj branch 2
+12. Taj branch 3
+13. Taj branch 4
+14. Zaman al madina mini mart
+15. Zaman branch 2 (existing Firebase branch; confirm its profile uses this exact branchName)
+
+IMPORTANT DATA LIMITATION
+Firebase is currently used for authentication only. This source still stores product master data and stock counts locally/on files. It does NOT yet implement central Firestore master-data upload/download or stock-count synchronization between PDT devices. Do not assume one PDT's count is automatically visible on another PDT.
+
+Do not delete existing Firestore documents or clear PDT browser data. Export a backup before testing. Test one device first.
