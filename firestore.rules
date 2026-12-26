@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn(){ return request.auth != null; }
+  function isAdmin(){
+   return signedIn()
+    && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin"
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+  }
+  function branchOwns(branchId){
+   return signedIn()
+    && exists(/databases/$(database)/documents/branches/$(branchId))
+    && get(/databases/$(database)/documents/branches/$(branchId)).data.authUid == request.auth.uid
+    && get(/databases/$(database)/documents/branches/$(branchId)).data.active == true;
+  }
+  match /users/{userId} {
+   allow get: if signedIn() && (request.auth.uid == userId || isAdmin());
+   allow list, create, update, delete: if isAdmin();
+  }
+  match /branches/{branchId} {
+   allow get: if isAdmin() || (signedIn() && resource.data.authUid == request.auth.uid);
+   allow list: if isAdmin() || (signedIn() && resource.data.authUid == request.auth.uid);
+   allow create, update, delete: if isAdmin();
+  }
+  match /products/{productId} {
+   allow read: if signedIn();
+   allow write: if isAdmin();
+  }
+  match /stock_counts/{countId} {
+   allow read: if isAdmin() || (signedIn() && branchOwns(resource.data.branchId));
+   allow create, update: if isAdmin() || (signedIn() && branchOwns(request.resource.data.branchId));
+   allow delete: if isAdmin();
+  }
+  match /{document=**} { allow read, write: if isAdmin(); }
+ }
+}
