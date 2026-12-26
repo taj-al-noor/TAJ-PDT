@@ -145,7 +145,7 @@ function lg(message=''){
   try{
    const cred=await window.tajAuth.signInWithEmailAndPassword(email,password);
    const snap=await window.tajDb.collection('users').doc(cred.user.uid).get();
-   if(!snap.exists)throw new Error('No users document matches this Firebase UID. Ask the admin to check users/{UID}.');
+   if(!snap.exists)throw new Error('No users document found.\nProject: '+TAJ_FIREBASE_CONFIG.projectId+'\nSigned-in email: '+(cred.user.email||'(none)')+'\nActual Firebase UID: '+cred.user.uid+'\nCreate/check users document with this exact UID.');
    const profile=snap.data()||{};
    if(profile.role!=='admin'||profile.active!==true)throw new Error('This account is not marked as an active admin in Firestore.');
    S.auth=S.auth||{salt:'firebase-admin',ah:'',users:[],ux:0,uv:0};
