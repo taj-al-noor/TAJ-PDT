@@ -52,7 +52,7 @@ function card(b){const i=BI[b],x=i===undefined?null:D.items[i],s=ST[i],c=S.cnt[b
 const ean=b=>{if(!/^(\d{8}|\d{12,13})$/.test(b))return 0;const d=b.split('').map(Number),k=d.pop();let s=0;d.reverse().forEach((v,i)=>s+=v*(i%2?1:3));return(10-s%10)%10==k};
 const tiles=[['scan','📦','Physical Stock'],['enq','🔎','Item Enquiry'],['check','✅','Stock Check-up'],['dept','🏬','Department Check-up'],['bcc','🏷️','Barcode Check'],['unit','⚖️','Unit Check'],['diff','📊','Stock Difference'],['neg','➖','Negative Stock'],['pend','⏳','Pending Items'],['high','💎','High Value'],['rc','🔁','Recount List'],['found','➕','Found Extra'],['hist','🕘','Scan History'],['exp','📤','Export'],['imp','📥','Import Stock'],['clr','🗑️','Clear Data'],['sec','🔐','Branch Access'],['set','⚙️','Settings']];
 function go(id){if(!can(id))return;cur=id;P[id]()}
-function home(){cur='home';V('TAJ PDT',BR+branchSel()+'<div class="grid">'+tiles.filter(t=>can(t[0])).map(t=>`<button class="tile" onclick="go('${t[0]}')"><i>${t[1]}</i>${t[2]}</button>`).join('')+'</div>'+(S.loc<0?'<div class="card r">No location selected. Ask the admin (Settings).</div>':'')+'<div class="card m">'+tot()+' · Sheet: '+H(S.sheet)+'</div>',0)}
+function home(){cur='home';const masterBtn=ME&&ME.role==='b'?'<button class="b" style="width:100%;margin:8px 0;background:#17803d" onclick="downloadMasterData()">⬇ Download Master Data</button>':(ME&&ME.role==='a'?'<button class="b" style="width:100%;margin:8px 0;background:#17803d" onclick="go(\'imp\')">Upload Master Data to PDTs</button>':'');V('TAJ PDT',BR+branchSel()+masterBtn+'<div class="grid">'+tiles.filter(t=>can(t[0])).map(t=>`<button class="tile" onclick="go('${t[0]}')"><i>${t[1]}</i>${t[2]}</button>`).join('')+'</div>'+(S.loc<0?'<div class="card r">No location selected. Ask the admin (Settings).</div>':'')+'<div class="card m">'+tot()+' · Sheet: '+H(S.sheet)+'</div>',0)}
 function lk(t,bm){V(t,'<div class="card"><div class="row"><input id="e" placeholder="Scan / type barcode, code or name" style="flex:1"><button class="b" id="cm">📷</button></div></div><div id="o"></div><div id="u"></div>');const e=$('#e');e.focus();let tm;
  if(bm){const u=Object.keys(S.cnt).filter(b=>BI[b]===undefined).map(b=>({b,q:S.cnt[b].q}));$('#u').innerHTML='<h4>Scanned but not in master ('+u.length+')</h4>'+T([['Barcode','b'],['Qty',x=>q(x.q),'n']],u)}
  const run=()=>{const v=e.value.trim(),o=$('#o');if(!v){o.innerHTML='';return}let i=BI[v];if(i===undefined)i=D.items.findIndex(x=>x[0]==v);
@@ -62,6 +62,51 @@ function lk(t,bm){V(t,'<div class="card"><div class="row"><input id="e" placehol
   o.innerHTML=T([['Item',k=>H(D.items[k][1])+'<br><span class="m">'+D.items[k][2]+'</span>']],r,k=>{e.value=D.items[k][2];run()})};
  $('#cm').onclick=()=>cam(v=>{e.value=v;run()},1);e.oninput=()=>{clearTimeout(tm);tm=setTimeout(run,300)};e.onkeydown=ev=>{if(ev.key=='Enter'){clearTimeout(tm);run()}}}
 function det(i){const x=D.items[i];let t='';const cv=can('diff');D.locs.forEach((l,k)=>{if(ME&&ME.br&&!ME.br.includes(l))return;const a=D.st[k];for(let j=0;j<a.length;j+=3)if(a[j]==i)t+=`<tr><td>${H(l)}</td><td class="n">${q(a[j+1])}</td>${cv?`<td class="n">${E(a[j+2],3)}</td><td class="n">${E(a[j+1]*a[j+2])}</td>`:''}</tr>`});return card(x[2])+(cv&&x[6]?'<div class="m">Cost '+E(x[5],3)+' · Price '+E(x[6])+'</div>':'')+'<table><tr><th>Location<th class="n">Qty'+(cv?'<th class="n">Cost<th class="n">Value':'')+'</tr>'+t+'</table>'}
+// Central master-data distribution. Admin publishes from Import; PDT users download on demand.
+const MASTER_CHUNK_ITEMS=200, MASTER_CHUNK_STOCK=200;
+async function publishMasterData(){
+ const status=$('#pubStatus');if(!ME||ME.role!=='a'||!window.tajDb){if(status)status.textContent='Admin Firebase login and internet are required.';return}
+ const btn=$('#pubMaster');if(btn){btn.disabled=true;btn.textContent='Uploading…'}if(status)status.textContent='Preparing '+D.items.length.toLocaleString()+' items…';
+ try{
+  const db=window.tajDb,ver=String(Date.now()),col=db.collection('master_sync'),chunks=db.collection('master_sync_chunks');
+  const itemParts=Math.ceil(D.items.length/MASTER_CHUNK_ITEMS),stockParts=[];
+  for(let bi=0;bi<D.locs.length;bi++)stockParts.push(Math.ceil(((D.st[bi]||[]).length/3)/MASTER_CHUNK_STOCK));
+  const total=itemParts+stockParts.reduce((a,b)=>a+b,0);let done=0,batch=db.batch(),inBatch=0;
+  async function flush(){if(inBatch){await batch.commit();batch=db.batch();inBatch=0}}
+  async function put(id,data){batch.set(chunks.doc(id),{version:ver,...data});inBatch++;done++;if(inBatch>=400)await flush();if(status)status.textContent='Uploading '+done+' / '+total+' data parts…'}
+  for(let i=0;i<itemParts;i++)await put(ver+'_i_'+i,{kind:'items',part:i,items:D.items.slice(i*MASTER_CHUNK_ITEMS,(i+1)*MASTER_CHUNK_ITEMS)});
+  for(let bi=0;bi<D.locs.length;bi++){
+   const rows=D.st[bi]||[],n=stockParts[bi];
+   for(let j=0;j<n;j++)await put(ver+'_s_'+bi+'_'+j,{kind:'stock',branchIndex:bi,part:j,rows:rows.slice(j*MASTER_CHUNK_STOCK*3,(j+1)*MASTER_CHUNK_STOCK*3)});
+  }
+  await flush();
+  await col.doc('current').set({version:ver,itemCount:D.items.length,itemParts,cats:D.cats,locs:D.locs,stockParts,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedBy:ME.email||ME.n});
+  if(status)status.textContent='✔ Published '+D.items.length.toLocaleString()+' items. PDT users can now press Download Master Data.';
+  if(btn)btn.textContent='Upload Master Data to PDTs';
+ }catch(e){if(status)status.textContent='Upload failed: '+(e.message||e)+'. Check Firestore rules and internet.';if(btn)btn.textContent='Retry Upload to PDTs';}
+ finally{if(btn)btn.disabled=false}
+}
+async function downloadMasterData(){
+ if(!window.tajDb||!ME){alert('Sign in and connect to the internet first.');return}
+ const main=$('main'),old=main.innerHTML;V('Download Master Data','<div class="card">Checking for the latest master data…</div>');
+ try{
+  const db=window.tajDb,meta=await db.collection('master_sync').doc('current').get();if(!meta.exists)throw Error('The admin has not uploaded master data yet. Ask the admin to open Import and press Upload Master Data to PDTs.');
+  const m=meta.data(),ver=String(m.version||'');if(!ver)throw Error('Master-data version is missing.');
+  const items=[];let total=m.itemParts||0;
+  for(let i=0;i<total;i++){
+   const d=await db.collection('master_sync_chunks').doc(ver+'_i_'+i).get();if(!d.exists)throw Error('Missing item data part '+(i+1)+'. Ask admin to upload again.');items.push(...(d.data().items||[]));
+   $('main').innerHTML='<div class="card"><b>Downloading master data…</b><div class="m">Items received: '+items.length.toLocaleString()+' / '+Number(m.itemCount||0).toLocaleString()+'</div></div>';
+  }
+  const st=(m.locs||[]).map(()=>[]);
+  for(let bi=0;bi<(m.locs||[]).length;bi++)for(let j=0;j<((m.stockParts||[])[bi]||0);j++){
+   const d=await db.collection('master_sync_chunks').doc(ver+'_s_'+bi+'_'+j).get();if(!d.exists)throw Error('Missing stock data for '+m.locs[bi]+'. Ask admin to upload again.');st[bi].push(...(d.data().rows||[]));
+  }
+  if(items.length!==Number(m.itemCount))throw Error('Item count check failed. Received '+items.length+' of '+m.itemCount+'. Your current local data was not replaced.');
+  const nd={...D,items,cats:m.cats||D.cats,locs:m.locs||D.locs,st,v:Date.now(),ep:D.ep||0};
+  await idb('put',nd);D=nd;rb();load();save();
+  V('Download Master Data','<div class="card g"><b>✔ Download complete</b><div class="m">'+items.length.toLocaleString()+' items downloaded and saved for offline use.</div></div><button class="b" onclick="home()">Continue</button>');
+ }catch(e){V('Download Master Data','<div class="card r">Download failed: '+H(e.message||e)+'</div><button class="b" onclick="home()">Back</button>')}
+}
 const P={
 scan(){V('Physical Stock',`<div class="card"><div class="row"><input id="bc" placeholder="Scan barcode" autocomplete="off" style="flex:1"><button class="b" id="clr">Clear</button><button class="b" id="cm">📷</button></div><div class="row" style="margin-top:6px"><label><input type="radio" name="m" value="scan" ${S.mode=='scan'?'checked':''}> Scanning</label><label><input type="radio" name="m" value="type" ${S.mode=='type'?'checked':''}> Typing</label><label><input type="checkbox" id="ask" ${S.ask?'checked':''}> Ask qty</label></div></div><div id="res"></div><div class="row"><span id="cs" class="m">${tot()}</span><button class="b" id="sv" style="background:#17803d">💾 Save</button></div>`);
  const bc=$('#bc');let tm;const fo=()=>{bc.inputMode=S.mode=='scan'?'none':'numeric';bc.focus()};fo();
@@ -93,8 +138,9 @@ async sec(){
  try{const snap=await window.tajDb.collection('users').where('role','==','branch').get();const byName={};snap.forEach(d=>{const p=d.data()||{};if(p.branchName)byName[p.branchName]=p});box.innerHTML=D.locs.map(n=>`<div style="padding:7px 0;border-bottom:1px solid #ddd"><b>${H(n)}</b><br>${byName[n]&&byName[n].active===true?'Account profile found':'Not configured'}</div>`).join('')}
  catch(e){box.textContent='Could not read branch profiles: '+(e.message||e)}
 },
-imp(){V('Import Stock',`<div class="card"><b>Import a file</b><div class="m" style="margin:4px 0">Choose a file from your file manager. The app detects the type:<br>• <b>PDT master file</b> goes into the branch chosen below (.txt, no header): Item Code, Barcode, Name, Unit, Cost, Price<br>• <b>Stock file</b> (.xlsx / .csv with headers): Item Code, Item Name, Barcode, Location, Cost, Unit, Qty, Category<br>• <b>Stock-taken (count) file</b> (.txt / .pdt / .csv / .xlsx): Barcode, Qty. You can add several PDTs' count files together.</div><div class="m" style="margin:6px 0">Tip: keep your master and count files in one folder named <b>TAJ PDT</b>. In the file picker, open the ☰ menu → Internal storage → TAJ PDT.</div><div class="m">Import master file into branch:</div><select id="ibr" style="margin-bottom:8px">${D.locs.map((l,i)=>`<option value="${i}" ${i==S.loc?'selected':''}>${H(l)}</option>`).join('')}</select><input type="file" id="imf"><div id="ims" style="margin-top:8px"></div></div><button class="b" id="rst" style="background:#667">Use built-in data</button>`);
+imp(){V('Import Stock',`<div class="card"><b>Import a file</b><div class="m" style="margin:4px 0">Choose a file from your file manager. The app detects the type:<br>• <b>PDT master file</b> goes into the branch chosen below (.txt, no header): Item Code, Barcode, Name, Unit, Cost, Price<br>• <b>Stock file</b> (.xlsx / .csv with headers): Item Code, Item Name, Barcode, Location, Cost, Unit, Qty, Category<br>• <b>Stock-taken (count) file</b> (.txt / .pdt / .csv / .xlsx): Barcode, Qty. You can add several PDTs' count files together.</div><div class="m" style="margin:6px 0">Tip: keep your master and count files in one folder named <b>TAJ PDT</b>. In the file picker, open the ☰ menu → Internal storage → TAJ PDT.</div><div class="m">Import master file into branch:</div><select id="ibr" style="margin-bottom:8px">${D.locs.map((l,i)=>`<option value="${i}" ${i==S.loc?'selected':''}>${H(l)}</option>`).join('')}</select><input type="file" id="imf"><div id="ims" style="margin-top:8px"></div><button class="b" id="pubMaster" style="width:100%;margin-top:10px;background:#17803d">Upload Master Data to PDTs</button><div id="pubStatus" class="m" style="margin-top:6px"></div></div><button class="b" id="rst" style="background:#667">Use built-in data</button>`);
  $('#imf').onchange=e=>{const f=e.target.files[0];if(f)ifile(f,$('#ims'),+$('#ibr').value)};
+ $('#pubMaster').onclick=publishMasterData;
  $('#rst').onclick=async()=>{if(confirm('Go back to the data built into the app?')){await idb('put',null);S.loc=-1;save();location.reload()}}},
 exp(){V('Export',`<div class="card m"><b>Where are my files?</b><br>Downloads go to your <b>Downloads</b> folder, named TAJ_branch_sheet_date. To save into your TAJ PDT folder, tap <b>Share / Save as…</b> and choose Files, or in Chrome → Settings → Downloads turn on <b>Ask where to save files</b>.</div><div class="card"><b>Count file</b><div class="m">Barcode + Qty only</div><button class="b" onclick="xc()">Download Excel</button> <button class="b" style="background:#17803d" onclick="SHR=1;xc()">Share / Save as…</button></div><div class="card"><b>Variance report</b><div class="m">System vs physical, cost, values, dept, notes${U0?'':' (counted items only)'}</div><button class="b" onclick="xv()">Download Excel</button> <button class="b" style="background:#17803d" onclick="SHR=1;xv()">Share / Save as…</button></div><div class="card"><b>PDT / Text file</b><div class="m">One line per item: barcode + qty</div><select id="sp"><option value="c">Comma ( , )</option><option value="t">Tab</option><option value="p">Pipe ( | )</option><option value="s">Space</option></select><div class="row"><button class="b" onclick="xt('pdt')">Download .pdt</button><button class="b" onclick="xt('txt')">Download .txt</button><button class="b" style="background:#17803d" onclick="SHR=1;xt('pdt')">Share .pdt</button><button class="b" style="background:#17803d" onclick="SHR=1;xt('txt')">Share .txt</button></div></div><div class="card"><b>Backup</b><button class="b" onclick="dl(new Blob([JSON.stringify(S)]),'backup.json')">Download backup</button></div>`)},
 set(){const sh=[...new Set([S.sheet,...Object.keys(S.data)])];V('Settings',`<div class="card">Location<select id="lc2">${S.loc<0?'<option>— choose —</option>':''}${D.locs.map((l,i)=>`<option value="${i}" ${i==S.loc?'selected':''}>${H(l)}</option>`).join('')}</select></div><div class="card"><b>Branches</b>${D.locs.map((l,i)=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${H(l)}</span><span><button class="b" onclick="brR(${i})">Rename</button> <button class="b" style="background:#c0182d" onclick="brD(${i})">Delete</button></span></div>`).join('')}<div class="row" style="margin-top:8px"><input id="nbn" placeholder="New branch name" style="flex:1"><button class="b" onclick="brA()">Add branch</button></div><div class="m" style="margin-top:6px">To add or change branches on all PDTs: Users &amp; Security, tap <b>Everything</b>, then upload the files to GitHub.</div></div><div class="card">Count sheet<select id="sh">${sh.map(s=>`<option ${s==S.sheet?'selected':''}>${H(s)}</option>`).join('')}</select><div class="row"><input id="ns" placeholder="New sheet name" style="flex:1"><button class="b" id="nb">Add</button></div></div><div class="card">Recount threshold %<input id="th" type="number" value="${S.th}"></div><button class="b" id="cl" style="background:#c0182d">Clear this sheet</button>`);
@@ -172,7 +218,7 @@ function lg(message=''){
    const profile=snap.data()||{};
    if(profile.role!=='branch'||profile.active!==true||profile.branchName!==name||String(profile.username||'').toLowerCase()!==username.toLowerCase())
     throw new Error('This account is not active for the selected branch. Check its Firestore user profile.');
-   migrateLegacyHotLand();swb(i);ME={n:name,role:'b',br:[name],branchId:profile.branchId||('branch'+String(i+1).padStart(2,'0')),firebaseUid:cred.user.uid,username};af();
+   S.loc=i;load();save();ME={n:name,role:'b',br:[name],branchId:profile.branchId||('branch'+String(i+1).padStart(2,'0')),firebaseUid:cred.user.uid,username};af();
   }catch(e){try{await window.tajAuth.signOut()}catch(_){}err.textContent=(e.code==='auth/invalid-credential'||e.code==='auth/wrong-password'||e.code==='auth/user-not-found')?'Branch username or password is incorrect.':(e.message||'Branch login failed.');btn.disabled=false;btn.textContent='Branch sign in'}
  };
  $('#fblogin').onclick=adminGo;$('#fbpass').onkeydown=e=>{if(e.key==='Enter')adminGo()};
@@ -208,8 +254,6 @@ async function cl(n){const t={1:'Clear all counts in this sheet?',2:'Clear the c
  else{await idb('put',null);S.loc=-1;save();location.reload();return}
  save();alert('Done');P.clr()}
 function swSheet(n){S.data=S.data||{};S.data[S.sheet]={cnt:S.cnt,log:S.log};S.sheet=n;const o=S.data[n]||{cnt:{},log:[]};S.cnt=o.cnt;S.log=o.log}
-// The previous branch-login build kept every branch in the legacy Count1 sheet. The user confirmed those saved rows are Hot Land Grocery records. Move them once, without deleting or overwriting any existing sheet.
-function migrateLegacyHotLand(){S.data=S.data||{};if(S.sheet!=='Count1'||!S.cnt||!Object.keys(S.cnt).length)return;const k='Count - Hot land grocery',old={cnt:S.cnt,log:S.log||[]};if(!S.data[k]||!Object.keys(S.data[k].cnt||{}).length)S.data[k]=old;else S.data['Legacy - Count1 (preserved)']=old;S.cnt={};S.log=[];save()}
 function swb(i){if(i<0||i>=D.locs.length)return;S.loc=i;swSheet('Count - '+D.locs[i]);load();save()}
 function enf(){if(!ME||!ME.br)return 1;if(D.locs[S.loc]&&ME.br.includes(D.locs[S.loc]))return 1;const li=D.locs.findIndex(l=>ME.br.includes(l));if(li<0){V('No branch available',BR+'<div class="card r">No branch is available for your login yet. Connect to Wi-Fi so the app can update, or ask the admin.</div><button class="b" onclick="lock()">Back</button>',0);return 0}swb(li);return 1}
 function branchSel(){return ME&&ME.br&&ME.br.length>1?'<div class="card">Branch<select onchange="swb(+this.value);home()">'+D.locs.map((l,i)=>ME.br.includes(l)?`<option value="${i}" ${i==S.loc?'selected':''}>${H(l)}</option>`:'').join('')+'</select></div>':''}

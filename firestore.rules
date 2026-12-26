@@ -28,6 +28,14 @@ service cloud.firestore {
       allow read: if isAdmin() || isBranch();
       allow write: if isAdmin();
     }
+    match /master_sync/{docId} {
+      allow read: if isAdmin() || isBranch();
+      allow write: if isAdmin();
+    }
+    match /master_sync_chunks/{chunkId} {
+      allow read: if isAdmin() || isBranch();
+      allow write: if isAdmin();
+    }
     match /stock_counts/{countId} {
       allow read: if isAdmin() || ownsBranchName(resource.data.branchName) || ownsBranchId(resource.data.branchId);
       allow create: if isAdmin() || ownsBranchName(request.resource.data.branchName) || ownsBranchId(request.resource.data.branchId);
