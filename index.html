@@ -172,7 +172,7 @@ function lg(message=''){
    const profile=snap.data()||{};
    if(profile.role!=='branch'||profile.active!==true||profile.branchName!==name||String(profile.username||'').toLowerCase()!==username.toLowerCase())
     throw new Error('This account is not active for the selected branch. Check its Firestore user profile.');
-   S.loc=i;load();save();ME={n:name,role:'b',br:[name],branchId:profile.branchId||('branch'+String(i+1).padStart(2,'0')),firebaseUid:cred.user.uid,username};af();
+   migrateLegacyHotLand();swb(i);ME={n:name,role:'b',br:[name],branchId:profile.branchId||('branch'+String(i+1).padStart(2,'0')),firebaseUid:cred.user.uid,username};af();
   }catch(e){try{await window.tajAuth.signOut()}catch(_){}err.textContent=(e.code==='auth/invalid-credential'||e.code==='auth/wrong-password'||e.code==='auth/user-not-found')?'Branch username or password is incorrect.':(e.message||'Branch login failed.');btn.disabled=false;btn.textContent='Branch sign in'}
  };
  $('#fblogin').onclick=adminGo;$('#fbpass').onkeydown=e=>{if(e.key==='Enter')adminGo()};
@@ -208,6 +208,8 @@ async function cl(n){const t={1:'Clear all counts in this sheet?',2:'Clear the c
  else{await idb('put',null);S.loc=-1;save();location.reload();return}
  save();alert('Done');P.clr()}
 function swSheet(n){S.data=S.data||{};S.data[S.sheet]={cnt:S.cnt,log:S.log};S.sheet=n;const o=S.data[n]||{cnt:{},log:[]};S.cnt=o.cnt;S.log=o.log}
+// The previous branch-login build kept every branch in the legacy Count1 sheet. The user confirmed those saved rows are Hot Land Grocery records. Move them once, without deleting or overwriting any existing sheet.
+function migrateLegacyHotLand(){S.data=S.data||{};if(S.sheet!=='Count1'||!S.cnt||!Object.keys(S.cnt).length)return;const k='Count - Hot land grocery',old={cnt:S.cnt,log:S.log||[]};if(!S.data[k]||!Object.keys(S.data[k].cnt||{}).length)S.data[k]=old;else S.data['Legacy - Count1 (preserved)']=old;S.cnt={};S.log=[];save()}
 function swb(i){if(i<0||i>=D.locs.length)return;S.loc=i;swSheet('Count - '+D.locs[i]);load();save()}
 function enf(){if(!ME||!ME.br)return 1;if(D.locs[S.loc]&&ME.br.includes(D.locs[S.loc]))return 1;const li=D.locs.findIndex(l=>ME.br.includes(l));if(li<0){V('No branch available',BR+'<div class="card r">No branch is available for your login yet. Connect to Wi-Fi so the app can update, or ask the admin.</div><button class="b" onclick="lock()">Back</button>',0);return 0}swb(li);return 1}
 function branchSel(){return ME&&ME.br&&ME.br.length>1?'<div class="card">Branch<select onchange="swb(+this.value);home()">'+D.locs.map((l,i)=>ME.br.includes(l)?`<option value="${i}" ${i==S.loc?'selected':''}>${H(l)}</option>`:'').join('')+'</select></div>':''}
