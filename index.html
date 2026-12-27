@@ -188,7 +188,7 @@ function su(){V('Create admin password',BR+`<div class="card"><div class="m">Fir
 let ff=0,fu=0;
 function lg(message=''){
  const branches=D.locs.map((l,i)=>`<option value="${i}">${H(l)}</option>`).join('');
- V('TAJ PDT Login',BR+`<div class="card"><b>Admin login</b><div class="m" style="margin:5px 0">Use your admin Firebase email and password.</div><input id="fbemail" type="email" placeholder="Admin email" autocomplete="username" style="margin:5px 0"><input id="fbpass" type="password" placeholder="Admin password" autocomplete="current-password" style="margin:5px 0"><button class="b" id="fblogin" style="width:100%;margin-top:6px">Admin sign in</button></div><div class="card"><b>Branch PDT login</b><div class="m" style="margin:5px 0">Select your branch, then enter its Firebase branch username and password (minimum 6 characters).</div><select id="branchPick">${branches}</select><input id="branchUser" placeholder="Branch username" autocomplete="username" style="margin:5px 0"><input id="branchPass" type="password" placeholder="Branch password (minimum 6 characters)" autocomplete="current-password" style="margin:5px 0"><button class="b" id="branchLogin" style="width:100%;margin-top:6px">Branch sign in</button></div><div id="fberr" class="r" style="margin-top:8px">${H(message)}</div>`,0);
+ V('TAJ PDT Login',BR+`<div class="card"><b>Admin login</b><div class="m" style="margin:5px 0">Use your admin Firebase email and password.</div><input id="fbemail" type="email" placeholder="Admin email" autocomplete="username" style="margin:5px 0"><input id="fbpass" type="password" placeholder="Admin password" autocomplete="current-password" style="margin:5px 0"><button class="b" id="fblogin" style="width:100%;margin-top:6px">Admin sign in</button></div><div class="card"><b>Branch PDT login</b><div class="m" style="margin:5px 0">Select your branch, then enter its branch username and password. After one successful online login on this PDT, the same branch can log in offline.</div><select id="branchPick">${branches}</select><input id="branchUser" placeholder="Branch username" autocomplete="username" style="margin:5px 0"><input id="branchPass" type="password" placeholder="Branch password (minimum 6 characters)" autocomplete="current-password" style="margin:5px 0"><button class="b" id="branchLogin" style="width:100%;margin-top:6px">Branch sign in</button></div><div id="fberr" class="r" style="margin-top:8px">${H(message)}</div>`,0);
  const err=$('#fberr');
  const adminGo=async()=>{
   const email=$('#fbemail').value.trim(),password=$('#fbpass').value,btn=$('#fblogin');
@@ -218,8 +218,17 @@ function lg(message=''){
    const profile=snap.data()||{};
    if(profile.role!=='branch'||profile.active!==true||profile.branchName!==name||String(profile.username||'').toLowerCase()!==username.toLowerCase())
     throw new Error('This account is not active for the selected branch. Check its Firestore user profile.');
+   const offlineSalt=(window.crypto&&crypto.getRandomValues)?[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join(''):Math.random().toString(36).slice(2)+Date.now().toString(36);
+   S.offlineBranch={branchIndex:i,branchName:name,branchId:profile.branchId||('branch'+String(i+1).padStart(2,'0')),uid:cred.user.uid,username:username.toLowerCase(),salt:offlineSalt,passwordHash:await hs(password,offlineSalt),savedAt:Date.now()};
    S.loc=i;load();save();ME={n:name,role:'b',br:[name],branchId:profile.branchId||('branch'+String(i+1).padStart(2,'0')),firebaseUid:cred.user.uid,username};af();
-  }catch(e){try{await window.tajAuth.signOut()}catch(_){}err.textContent=(e.code==='auth/invalid-credential'||e.code==='auth/wrong-password'||e.code==='auth/user-not-found')?'Branch username or password is incorrect.':(e.message||'Branch login failed.');btn.disabled=false;btn.textContent='Branch sign in'}
+  }catch(e){
+   try{await window.tajAuth.signOut()}catch(_){}
+   const cached=S.offlineBranch,typedUser=username.toLowerCase(),sameBranch=cached&&cached.branchIndex===i&&cached.branchName===name&&cached.username===typedUser;
+   let offlineOK=false;
+   if(sameBranch){try{offlineOK=(await hs(password,cached.salt))===cached.passwordHash}catch(_){} }
+   if(offlineOK){S.loc=i;load();save();ME={n:name,role:'b',br:[name],branchId:cached.branchId, firebaseUid:cached.uid,username:cached.username,offline:true};err.textContent='Offline login successful. Stocktaking data will remain on this PDT until internet is restored.';af();return}
+   err.textContent=(e.code==='auth/invalid-credential'||e.code==='auth/wrong-password'||e.code==='auth/user-not-found')?'Branch username or password is incorrect.':(navigator.onLine?(e.message||'Branch login failed.'):'No internet. This PDT must first complete one successful online login for this branch.');btn.disabled=false;btn.textContent='Branch sign in'
+  }
  };
  $('#fblogin').onclick=adminGo;$('#fbpass').onkeydown=e=>{if(e.key==='Enter')adminGo()};
  $('#branchLogin').onclick=branchGo;$('#branchPass').onkeydown=e=>{if(e.key==='Enter')branchGo()};
