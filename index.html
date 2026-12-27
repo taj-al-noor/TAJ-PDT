@@ -74,10 +74,10 @@ async function publishMasterData(){
   const total=itemParts+stockParts.reduce((a,b)=>a+b,0);let done=0,batch=db.batch(),inBatch=0;
   async function flush(){if(inBatch){await batch.commit();batch=db.batch();inBatch=0}}
   async function put(id,data){batch.set(chunks.doc(id),{version:ver,...data});inBatch++;done++;if(inBatch>=400)await flush();if(status)status.textContent='Uploading '+done+' / '+total+' data parts…'}
-  for(let i=0;i<itemParts;i++)await put(ver+'_i_'+i,{kind:'items',part:i,items:D.items.slice(i*MASTER_CHUNK_ITEMS,(i+1)*MASTER_CHUNK_ITEMS)});
+  for(let i=0;i<itemParts;i++)await put(ver+'_i_'+i,{kind:'items',part:i,itemsJson:JSON.stringify(D.items.slice(i*MASTER_CHUNK_ITEMS,(i+1)*MASTER_CHUNK_ITEMS))});
   for(let bi=0;bi<D.locs.length;bi++){
    const rows=D.st[bi]||[],n=stockParts[bi];
-   for(let j=0;j<n;j++)await put(ver+'_s_'+bi+'_'+j,{kind:'stock',branchIndex:bi,part:j,rows:rows.slice(j*MASTER_CHUNK_STOCK*3,(j+1)*MASTER_CHUNK_STOCK*3)});
+   for(let j=0;j<n;j++)await put(ver+'_s_'+bi+'_'+j,{kind:'stock',branchIndex:bi,part:j,rowsJson:JSON.stringify(rows.slice(j*MASTER_CHUNK_STOCK*3,(j+1)*MASTER_CHUNK_STOCK*3))});
   }
   await flush();
   await col.doc('current').set({version:ver,itemCount:D.items.length,itemParts,cats:D.cats,locs:D.locs,stockParts,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedBy:ME.email||ME.n});
@@ -94,12 +94,12 @@ async function downloadMasterData(){
   const m=meta.data(),ver=String(m.version||'');if(!ver)throw Error('Master-data version is missing.');
   const items=[];let total=m.itemParts||0;
   for(let i=0;i<total;i++){
-   const d=await db.collection('master_sync_chunks').doc(ver+'_i_'+i).get();if(!d.exists)throw Error('Missing item data part '+(i+1)+'. Ask admin to upload again.');items.push(...(d.data().items||[]));
+   const d=await db.collection('master_sync_chunks').doc(ver+'_i_'+i).get();if(!d.exists)throw Error('Missing item data part '+(i+1)+'. Ask admin to upload again.');{const part=d.data();items.push(...(part.itemsJson?JSON.parse(part.itemsJson):(part.items||[])));}
    $('main').innerHTML='<div class="card"><b>Downloading master data…</b><div class="m">Items received: '+items.length.toLocaleString()+' / '+Number(m.itemCount||0).toLocaleString()+'</div></div>';
   }
   const st=(m.locs||[]).map(()=>[]);
   for(let bi=0;bi<(m.locs||[]).length;bi++)for(let j=0;j<((m.stockParts||[])[bi]||0);j++){
-   const d=await db.collection('master_sync_chunks').doc(ver+'_s_'+bi+'_'+j).get();if(!d.exists)throw Error('Missing stock data for '+m.locs[bi]+'. Ask admin to upload again.');st[bi].push(...(d.data().rows||[]));
+   const d=await db.collection('master_sync_chunks').doc(ver+'_s_'+bi+'_'+j).get();if(!d.exists)throw Error('Missing stock data for '+m.locs[bi]+'. Ask admin to upload again.');{const part=d.data();st[bi].push(...(part.rowsJson?JSON.parse(part.rowsJson):(part.rows||[])));}
   }
   if(items.length!==Number(m.itemCount))throw Error('Item count check failed. Received '+items.length+' of '+m.itemCount+'. Your current local data was not replaced.');
   const nd={...D,items,cats:m.cats||D.cats,locs:m.locs||D.locs,st,v:Date.now(),ep:D.ep||0};
