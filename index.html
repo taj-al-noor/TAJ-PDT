@@ -422,4 +422,21 @@ function ensureTajBranches(){
 }
 const gp=new URLSearchParams(location.search).get('go');
 const st0=async()=>{await tajSafetyRestoreIfNeeded();if(EMB&&EMB.auth&&(!S.auth||(EMB.v||0)>(S.cv||0))){S.auth=EMB.auth;S.cv=EMB.v;save()}await sync();S.auth=S.auth||{salt:'firebase-admin',ah:'',users:[],ux:0,uv:0};if(window.tajAuth&&window.tajDb){const u=window.tajAuth.currentUser;if(u){try{const d=await window.tajDb.collection('users').doc(u.uid).get(),p=d.data()||{};if(d.exists&&p.role==='admin'&&p.active===true){ME={n:p.name||'Admin',role:'a',firebaseUid:u.uid,email:u.email};af();return}await window.tajAuth.signOut()}catch(e){console.warn(e)}}}lg()};idb('get').then(async x=>{if(x&&x.items&&(x.ep||0)>=(D.ep||0)){D=x}const changed=ensureTajBranches();if(changed){try{await idb('put',D)}catch(e){console.warn('Branch migration will retry on next load',e)}}rb();load();return st0()}).catch(async e=>{console.warn(e);ensureTajBranches();st0()});
+</script><script>
+/* TAJ PDT V19: keep installed Android PDT in normal upright portrait.
+   Best-effort because browser/device policy may deny the Orientation API. */
+(function tajKeepPortrait(){
+  function lockPortrait(){
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        const p = screen.orientation.lock('portrait-primary');
+        if (p && typeof p.catch === 'function') p.catch(function(){});
+      }
+    } catch (e) {}
+  }
+  lockPortrait();
+  document.addEventListener('DOMContentLoaded', lockPortrait, {once:true});
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) lockPortrait(); });
+  window.addEventListener('pageshow', lockPortrait);
+})();
 </script></body></html>
