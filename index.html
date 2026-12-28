@@ -277,11 +277,18 @@ function lg(message=''){
  const branchGo=async()=>{
   const i=+$('#branchPick').value,name=D.locs[i],username=$('#branchUser').value.trim(),password=$('#branchPass').value,btn=$('#branchLogin');
   if(username.length<2||password.length<6){err.textContent='Enter a branch username (at least 2 characters) and password (at least 6 characters).';return}
-  if(!window.tajAuth||!window.tajDb){err.textContent='Firebase is not connected. Check internet and reload.';return}
   btn.disabled=true;btn.textContent='Checking…';err.textContent='';
+  const cached=S.offlineBranch,typedUser=username.toLowerCase(),sameBranch=cached&&cached.branchIndex===i&&cached.branchName===name&&cached.username===typedUser;
+  let offlineOK=false;
+  if(sameBranch){try{offlineOK=(await hs(password,cached.salt))===cached.passwordHash}catch(_){} }
+  const enterOffline=()=>{S.loc=i;load();save();ME={n:name,role:'b',br:[name],branchId:cached.branchId,firebaseUid:cached.uid,username:cached.username,offline:true};err.textContent='Offline login successful. Stocktaking data will remain on this PDT until internet is restored.';af()};
+  if(!navigator.onLine&&offlineOK){enterOffline();return}
+  if(!window.tajAuth||!window.tajDb){if(offlineOK){enterOffline();return}err.textContent='Firebase is not connected. This PDT has no saved offline login for this branch yet.';btn.disabled=false;btn.textContent='Branch sign in';return}
   try{
    const email=username.toLowerCase().replace(/\s+/g,'')+'@tajpdt-login.com';
-   const cred=await window.tajAuth.signInWithEmailAndPassword(email,password);
+   let abandoned=false;
+   const authAttempt=window.tajAuth.signInWithEmailAndPassword(email,password);
+   const cred=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{abandoned=true;reject(Object.assign(new Error('Firebase connection timed out.'),{code:'auth/network-request-failed'}))},10000);authAttempt.then(value=>{clearTimeout(timer);if(abandoned){window.tajAuth.signOut().catch(()=>{});return}resolve(value)},error=>{clearTimeout(timer);reject(error)})});
    const snap=await window.tajDb.collection('users').doc(cred.user.uid).get();
    if(!snap.exists)throw new Error('Branch profile not found. Ask the admin to create users/{UID} in Firestore.');
    const profile=snap.data()||{};
@@ -292,10 +299,7 @@ function lg(message=''){
    S.loc=i;load();save();ME={n:name,role:'b',br:[name],branchId:profile.branchId||('branch'+String(i+1).padStart(2,'0')),firebaseUid:cred.user.uid,username};af();setTimeout(()=>{tajSyncDeviceAssignment();tajUploadPending()},800);
   }catch(e){
    try{await window.tajAuth.signOut()}catch(_){}
-   const cached=S.offlineBranch,typedUser=username.toLowerCase(),sameBranch=cached&&cached.branchIndex===i&&cached.branchName===name&&cached.username===typedUser;
-   let offlineOK=false;
-   if(sameBranch){try{offlineOK=(await hs(password,cached.salt))===cached.passwordHash}catch(_){} }
-   if(offlineOK){S.loc=i;load();save();ME={n:name,role:'b',br:[name],branchId:cached.branchId, firebaseUid:cached.uid,username:cached.username,offline:true};err.textContent='Offline login successful. Stocktaking data will remain on this PDT until internet is restored.';af();return}
+   if(offlineOK){enterOffline();return}
    err.textContent=(e.code==='auth/invalid-credential'||e.code==='auth/wrong-password'||e.code==='auth/user-not-found')?'Branch username or password is incorrect.':(navigator.onLine?(e.message||'Branch login failed.'):'No internet. This PDT must first complete one successful online login for this branch.');btn.disabled=false;btn.textContent='Branch sign in'
   }
  };
