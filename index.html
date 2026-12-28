@@ -391,7 +391,7 @@ const nm=(s,e)=>((/^TAJ/i.test(D.locs[S.loc]||'')?'':'TAJ_')+(D.locs[S.loc]||'br
 function xt(e){const m={c:',',t:'\t',p:'|',s:' '}[$('#sp').value],r=Object.keys(S.cnt).map(b=>b+m+q(S.cnt[b].q)).join('\r\n');dl(new Blob([r],{type:e=='pdt'?'application/octet-stream':'text/plain'}),nm('',e))}
 function xc(){dl(xl([['Barcode','Qty'],...Object.keys(S.cnt).map(b=>[b,S.cnt[b].q])]),fn(''))}
 function xv(){const r=rows().filter(x=>x.done||(U0&&x.sys!=0));dl(xl([['Barcode','Item Code','Item Name','Department','Unit','System Qty','Physical Qty','Variance Qty','Cost','System Value','Physical Value','Variance Value','Note'],...r.map(x=>[x.b,x.code,x.name,x.cat,x.unit,x.sys,x.ph,q(x.v),x.cost,+x.sv.toFixed(2),+x.pv.toFixed(2),+x.val.toFixed(2),x.note])]),fn('_variance'))}
-if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'));
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(e=>console.warn('App update check failed',e)));
 // Prevent the browser pull-to-refresh gesture on supported touch browsers.
 document.addEventListener('touchmove',e=>{if(window.scrollY===0&&e.touches&&e.touches.length===1){const t=e.touches[0];if(t.clientY>0&&window.__tajTouchStartY!==undefined&&t.clientY>window.__tajTouchStartY)e.preventDefault()}},{passive:false});document.addEventListener('touchstart',e=>{window.__tajTouchStartY=e.touches&&e.touches[0]?e.touches[0].clientY:undefined},{passive:true});
 // One-time branch-name migration: keep each existing location index and its stock rows intact.
