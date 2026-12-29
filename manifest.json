@@ -2,6 +2,7 @@
   "id": "taj-pdt",
   "name": "TAJ Stock Check PDT",
   "short_name": "TAJ PDT",
+  "orientation": "portrait-primary",
   "description": "Offline stock check, variance analysis and barcode scanning for PDT and mobile.",
   "start_url": "./?source=pwa",
   "scope": "./",
